@@ -181,6 +181,7 @@ uint64          walkaddr(pagetable_t, uint64);
 int             copyout(pagetable_t, uint64, char *, uint64);
 int             copyin(pagetable_t, char *, uint64, uint64);
 int             copyinstr(pagetable_t, char *, uint64, uint64);
+// void            vmprint(pagetable_t); // Do branch khi down đã có sẵn khai báo tự kích hoạt cho bài PGTBL, nếu khia báo lại sẽ báo lỗi
 #if defined(LAB_PGTBL) || defined(SOL_MMAP)
 void            vmprint(pagetable_t);
 #endif
