@@ -416,9 +416,54 @@ bmap(struct inode *ip, uint bn)
     brelse(bp);
     return addr;
   }
+  bn -= NINDIRECT; // Bo sung
+  
+  if(bn < NINDIRECT * NINDIRECT){
+    // Tìm Doubly-indirect block
+    // Nằm ở  NDIRECT + 1 trong danh sách addrs
+    if((addr = ip->addrs[NDIRECT+1]) == 0){
+      addr = balloc(ip->dev);
+      if(addr == 0) return 0;
+      ip->addrs[NDIRECT+1] = addr;
+    }
+    
+    // Đọc nội dung map từ ổ đĩa 
+    bp = bread(ip->dev, addr);
+    a = (uint*)bp->data;
 
+    // Tìm Singly-indirect block doubly
+    // (bn / 256) để biết cần singly số mấy
+    uint indirect_idx = bn / NINDIRECT;
+    if((addr = a[indirect_idx]) == 0){
+      addr = balloc(ip->dev);
+      if(addr){
+        a[indirect_idx] = addr;
+        log_write(bp); // Ghi lại là đã thêm một bản đồ mới vào đây
+      } else {
+        brelse(bp);
+        return 0; // Hết chỗ
+      }
+    }
+    brelse(bp); // Đọc xong thì trả lại doubly
+
+    // Tìm Data block trong singly
+    bp = bread(ip->dev, addr);
+    a = (uint*)bp->data;
+    // (bn % 256) để biết block ở đâu
+    uint direct_idx = bn % NINDIRECT;
+    if((addr = a[direct_idx]) == 0){
+      addr = balloc(ip->dev); // new block
+      if(addr){
+        a[direct_idx] = addr;
+        log_write(bp);
+      }
+    }
+    brelse(bp); // Đọc xong thì trả lại singly
+    return addr;
+  }
   panic("bmap: out of range");
 }
+
 
 // Truncate inode (discard contents).
 // Caller must hold ip->lock.
@@ -447,7 +492,38 @@ itrunc(struct inode *ip)
     bfree(ip->dev, ip->addrs[NDIRECT]);
     ip->addrs[NDIRECT] = 0;
   }
-
+  
+  // Clean doubly
+  if(ip->addrs[NDIRECT+1]){
+    // Lấy doubly ra
+    bp = bread(ip->dev, ip->addrs[NDIRECT+1]);
+    a = (uint*)bp->data;
+    
+    // 256 singly bên trong
+    for(i = 0; i < NINDIRECT; i++){
+      if(a[i]){
+        // Lấy singly thứ i ra
+        struct buf *bp2 = bread(ip->dev, a[i]);
+        uint *a2 = (uint*)bp2->data;
+        
+        // Free data block bên trong
+        for(j = 0; j < NINDIRECT; j++){
+          if(a2[j])
+            bfree(ip->dev, a2[j]);
+        }
+        brelse(bp2);
+        
+        // Free singly
+        bfree(ip->dev, a[i]);
+      }
+    }
+    brelse(bp);
+    
+    // Free doubly
+    bfree(ip->dev, ip->addrs[NDIRECT+1]);
+    ip->addrs[NDIRECT+1] = 0;
+  }
+  
   ip->size = 0;
   iupdate(ip);
 }
